@@ -2,7 +2,9 @@
 
 # ComfyUI Node Check
 
-[![Check](https://github.com/allenflux/comfyui-node-check/actions/workflows/check.yml/badge.svg)](https://github.com/allenflux/comfyui-node-check/actions/workflows/check.yml) · [English](README.en.md) · [新节点开发指南](skills/comfyui-node-check/references/authoring.md) · [验收手册](skills/comfyui-node-check/references/acceptance.md) · [发布版本](https://github.com/allenflux/comfyui-node-check/releases)
+[![Check](https://github.com/allenflux/comfyui-node-check/actions/workflows/check.yml/badge.svg)](https://github.com/allenflux/comfyui-node-check/actions/workflows/check.yml) · [English](README.en.md) · [新节点开发指南](skills/comfyui-node-check/references/authoring.md) · [验收手册](skills/comfyui-node-check/references/acceptance.md) · [最新版本 v1.1.1](https://github.com/allenflux/comfyui-node-check/releases)
+
+> **版本提示**：请确保使用最新版本（当前 **`v1.1.1`** / `main`）。新版本包含从零编写离线自定义节点的开发指南、V1/V3 脚手架（`scaffold.py`）、带自动离线门禁的确定性打包工具（`pack.py`）、硬编码密钥与 Linux ELF `.so` 校验。如果你此前安装过旧版插件或克隆过仓库，请先更新到最新版再使用。
 
 **编写新的 ComfyUI 离线自定义节点，或在翻译、改写已有节点后验证旧工作流兼容性与发布验收。**
 
@@ -64,10 +66,10 @@ python3 -I "$S/check.py" examples/translated/locales/zh/nodeDefs.json \
 | 场景 / 检查内容 | 命令 | 主要作用与检查项 |
 | --- | --- | --- |
 | 新建节点骨架 | `scaffold.py ./my-node --name ... --style v1\|v3` | 生成轻量注册 `__init__.py`、`_offline_memory.py`、元数据、双语 `locales` 与 `PACKAGING.md` |
-| 确定性离线打包 | `pack.py ./my-node --out ./dist` | 拦截 `install.py`/垃圾/私钥/软链，生成确定性 ZIP、`.zip.sha256` 与 `pkg@ver#sha` |
+| 确定性离线打包 | `pack.py ./my-node --out ./dist` | 打包前自动跑离线门禁（拦截缺清单/许可证、`install.py`/私钥/硬编码密钥/启动联网/非 Linux `.so`），生成确定性 ZIP、`.zip.sha256` 与 `pkg@ver#sha` |
 | 整个节点对照 | `check.py translated/ --baseline original/` | 原始 ID（支持 V1 与静态 V3）、输入键与顺序、默认值、下拉枚举、输出、静态可见执行方法 |
 | 只翻译了 JSON | `check.py zh.json --locale --baseline en.json --strict` | 缺失和多余的键、空译文、占位符、类型、重复 JSON 键 |
-| 离线规范检查 | `check.py staged/ --offline` | 启动联网/装包（含 `aiohttp`/`gdown`/`modelscope`/`git clone`）、全局导入污染、延迟加载、内存预检、Linux ELF `.so` 校验、清单和元数据 |
+| 离线规范检查 | `check.py staged/ --offline` | 启动联网/装包（含 `aiohttp`/`gdown`/`modelscope`/`git clone`）、硬编码凭据与 `.env`/`.npmrc`、全局导入污染、延迟加载、内存预检、Linux ELF `.so` 校验、清单和元数据 |
 | 最终 ZIP | `check.py demo.zip --offline --runtime observed.json` | 文件布局、CRC、SHA-256、包身份、原生库格式、运行时节点来源和 Schema |
 | 发布验收 | `check.py demo.zip --runtime observed.json --evidence record.json --accept pre` | 核对同一制品的测试记录、结果、资源测量和恢复测试。发布后加 `--accept published --index index.json` |
 
@@ -98,7 +100,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - uses: allenflux/comfyui-node-check@v1.1.0
+      - uses: allenflux/comfyui-node-check@v1.1.1
         with:
           profile: offline
           target: .

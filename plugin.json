@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "comfyui-node-check",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Author, check, translate, package and accept ComfyUI custom nodes with offline safety, OOM-resilient memory guards and upstream interface checks.",
   "author": {
     "name": "allenflux",

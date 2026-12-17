@@ -1,6 +1,8 @@
 # ComfyUI Node Check
 
-[中文](README.md) · [New node authoring guide (Chinese)](skills/comfyui-node-check/references/authoring.md) · [Translation checklist](skills/comfyui-node-check/references/translation.md) · [Acceptance guide (Chinese)](skills/comfyui-node-check/references/acceptance.md)
+[中文](README.md) · [New node authoring guide (Chinese)](skills/comfyui-node-check/references/authoring.md) · [Translation checklist](skills/comfyui-node-check/references/translation.md) · [Acceptance guide (Chinese)](skills/comfyui-node-check/references/acceptance.md) · [Latest Release v1.1.1](https://github.com/allenflux/comfyui-node-check/releases)
+
+> **Version Notice**: Always use the latest version (currently **`v1.1.1`** / `main`), which includes the new offline custom node authoring guide, V1/V3 scaffolding (`scaffold.py`), pre-pack gated deterministic packaging (`pack.py`), hardcoded secret scanning, and Linux ELF `.so` validation. Pull or reinstall the plugin if you installed an earlier version.
 
 Author, check, translate, package, and accept ComfyUI custom nodes with offline safety, OOM-resilient memory preflight, and workflow compatibility verification. Uses only the Python 3.11+ standard library—never imports the target node, contacts a server, or modifies the scanned target.
 
