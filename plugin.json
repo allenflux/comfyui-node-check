@@ -1,0 +1,46 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "comfyui-node-check",
+  "version": "1.0.0",
+  "description": "Check ComfyUI custom node ports, translations and offline ZIPs against upstream interfaces and recorded acceptance tests.",
+  "author": {
+    "name": "allenflux",
+    "url": "https://github.com/allenflux"
+  },
+  "homepage": "https://github.com/allenflux/comfyui-node-check",
+  "repository": "https://github.com/allenflux/comfyui-node-check",
+  "keywords": [
+    "comfyui",
+    "custom-nodes",
+    "translation",
+    "i18n",
+    "verification",
+    "offline"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "ComfyUI Node Check",
+        "shortDescription": "检查 ComfyUI 自定义节点的翻译、改写与离线包验收记录",
+        "longDescription": "对照上游节点检查 class_type、输入输出、选项和翻译占位符。检查启动时联网、安装依赖、内存分配及 ZIP 元数据，核对运行时清单与验收证据。内置 Python 检查器只读本地文件，可独立运行。",
+        "developerName": "allenflux",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://github.com/allenflux/comfyui-node-check",
+        "supportURL": "https://github.com/allenflux/comfyui-node-check/issues",
+        "privacyPolicyURL": "https://github.com/allenflux/comfyui-node-check/blob/main/PRIVACY.md",
+        "defaultPrompt": [
+          "对照上游检查这个 ComfyUI 节点的翻译，列出会破坏旧工作流的改动。",
+          "检查离线节点 ZIP 和运行报告，告诉我还有哪些项目未验收。",
+          "Review this custom node for startup, dependency and RAM/VRAM risks."
+        ],
+        "brandColor": "#087864",
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/composer-icon.png"
+      }
+    }
+  }
+}

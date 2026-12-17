@@ -1,0 +1,20 @@
+{
+  "name": "comfyui-node-check",
+  "interface": {
+    "displayName": "ComfyUI Node Check"
+  },
+  "plugins": [
+    {
+      "name": "comfyui-node-check",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

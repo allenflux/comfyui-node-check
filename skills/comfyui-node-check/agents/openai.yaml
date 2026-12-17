@@ -1,0 +1,4 @@
+interface:
+  display_name: "ComfyUI Node Check"
+  short_description: "Check ComfyUI node translations, ports and offline packages"
+  default_prompt: "Use $comfyui-node-check to compare my translated ComfyUI node with upstream and report any outstanding acceptance checks."

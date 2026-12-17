@@ -1,0 +1,15 @@
+{
+  "name": "comfyui-node-check",
+  "owner": {
+    "name": "allenflux"
+  },
+  "metadata": {
+    "description": "Check ComfyUI custom node ports, translations and offline ZIPs against upstream interfaces and recorded acceptance tests."
+  },
+  "plugins": [
+    {
+      "name": "comfyui-node-check",
+      "source": "./"
+    }
+  ]
+}

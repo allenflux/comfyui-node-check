@@ -1,0 +1,49 @@
+name: ComfyUI Node Check
+description: Check a ComfyUI custom node or translation without importing it
+inputs:
+  target:
+    description: Path to the candidate node, ZIP, manifest, or translation file
+    required: true
+  baseline:
+    description: Path to the original source, manifest, or translation file
+    required: false
+  profile:
+    description: review, locale, or offline
+    default: review
+    required: false
+  strict:
+    description: Fail on warnings too
+    default: 'false'
+    required: false
+  sha256:
+    description: Expected SHA-256 of the candidate ZIP
+    required: false
+  runtime:
+    description: Path to the observed package manifest or package-only object_info
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Inspect node data with Python 3.11+
+      shell: bash
+      env:
+        TARGET_PATH: ${{ inputs.target }}
+        BASELINE_PATH: ${{ inputs.baseline }}
+        SCAN_PROFILE: ${{ inputs.profile }}
+        STRICT: ${{ inputs.strict }}
+        ZIP_DIGEST: ${{ inputs.sha256 }}
+        OBSERVED_PATH: ${{ inputs.runtime }}
+      run: |
+        set -euo pipefail
+        args=()
+        case "$SCAN_PROFILE" in
+          review) ;;
+          locale) args+=(--locale) ;;
+          offline) args+=(--offline) ;;
+          *) echo "Invalid profile" >&2; exit 2 ;;
+        esac
+        if [[ "$STRICT" == true ]]; then args+=(--strict); fi
+        if [[ -n "$BASELINE_PATH" ]]; then args+=("--baseline=$BASELINE_PATH"); fi
+        if [[ -n "$ZIP_DIGEST" ]]; then args+=("--sha256=$ZIP_DIGEST"); fi
+        if [[ -n "$OBSERVED_PATH" ]]; then args+=("--runtime=$OBSERVED_PATH"); fi
+        python3 -I "$GITHUB_ACTION_PATH/skills/comfyui-node-check/scripts/check.py" "${args[@]}" -- "$TARGET_PATH"

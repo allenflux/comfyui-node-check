@@ -1,0 +1,6 @@
+{
+  "Example Double": {
+    "display_name": "整数翻倍",
+    "inputs": {"value": {"name": "数值", "tooltip": "请输入一个整数，例如 {example}"}}
+  }
+}

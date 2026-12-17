@@ -1,0 +1,6 @@
+{
+  "Example Double": {
+    "display_name": "Double an integer",
+    "inputs": {"value": {"name": "Value", "tooltip": "Type a value such as {example}"}}
+  }
+}

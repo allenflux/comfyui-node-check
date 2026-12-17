@@ -1,0 +1,19 @@
+{
+  "name": "comfyui-node-check",
+  "version": "1.0.0",
+  "description": "Check ComfyUI custom node ports, translations and offline ZIPs against upstream interfaces and recorded acceptance tests.",
+  "author": {
+    "name": "allenflux",
+    "url": "https://github.com/allenflux"
+  },
+  "homepage": "https://github.com/allenflux/comfyui-node-check",
+  "repository": "https://github.com/allenflux/comfyui-node-check",
+  "keywords": [
+    "comfyui",
+    "custom-nodes",
+    "translation",
+    "i18n",
+    "verification",
+    "offline"
+  ]
+}
