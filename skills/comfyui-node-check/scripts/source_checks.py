@@ -34,6 +34,13 @@ _WEB = re.compile(
     rb"""(?:\b(?:fetch|import|url)\s*\(\s*|\b(?:src|href)\s*=\s*|\b(?:import|from)\s+(?=['"]))"""
     rb"""['"`]?(?:https?:)?//[\w-]""", re.I,
 )
+_SECRET = re.compile(
+    rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
+    rb"|\bghp_[A-Za-z0-9]{36}\b"
+    rb"|\bgithub_pat_[A-Za-z0-9_]{20,}\b"
+    rb"|\bAKIA[0-9A-Z]{16}\b"
+    rb"|\bCF_Authorization=eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
+)
 
 
 def _command_text(node):
@@ -250,6 +257,12 @@ def check_source(files: dict[str, bytes], emit):
     """Report syntax and probable offline compatibility risks, without running pack code."""
     scan = _Scan(files, emit)
     for path, data in files.items():
+        if data:
+            secret = _SECRET.search(data)
+            if secret:
+                line = data.count(b"\n", 0, secret.start()) + 1
+                emit("error", "HARDCODED_SECRET", f"{path}:{line}",
+                     "Remove hardcoded private keys, tokens, or auth cookies; read config from environment.")
         if path.endswith(".py"):
             try:
                 with warnings.catch_warnings():

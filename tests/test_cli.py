@@ -325,6 +325,13 @@ class TestNewCapabilities(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
+        # Refuse packing staging that is missing comfy-nodes.json (pre-pack gate!)
+        incomplete_pack = subprocess.run([sys.executable, "-I", str(pack_script),
+                                          str(self.root / "node-v1"), "--out", str(self.root / "dist_inc")],
+                                         capture_output=True, text=True)
+        self.assertNotEqual(incomplete_pack.returncode, 0)
+        self.assertIn("MANIFEST_MISSING", incomplete_pack.stderr)
+
         # Refuse packing into staging dir itself
         bad_out = subprocess.run([sys.executable, "-I", str(pack_script),
                                   str(self.root / "node-v1"), "--out", str(self.root / "node-v1/dist")],

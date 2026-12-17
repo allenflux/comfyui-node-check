@@ -138,3 +138,8 @@ class SourceChecks(unittest.TestCase):
             ("warning", "RUNTIME_NETWORK", "__init__.py:6"),
             ("warning", "RUNTIME_NETWORK", "__init__.py:7"),
         ])
+
+    def test_hardcoded_secret_detection(self):
+        tok = "ghp_" + "A" * 36
+        result = findings(f'TOKEN = "{tok}"\n')
+        self.assertEqual(result, [("error", "HARDCODED_SECRET", "__init__.py:1")])

@@ -15,6 +15,7 @@ if sys.version_info < (3, 11):
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifact
+import check as checker
 
 _FIXED_TIME = (2020, 1, 1, 0, 0, 0)
 
@@ -34,7 +35,28 @@ def _load_identity(staging: Path) -> tuple[str, str]:
     return name, version
 
 
-def pack_node(staging: Path, out_dir: Path, *, force: bool = False) -> tuple[Path, Path, str, str, str]:
+def _preflight_staging(staging: Path, *, strict: bool = False) -> None:
+    """Run offline static checks on staging before building the final ZIP."""
+    args = argparse.Namespace(
+        target=staging, baseline=None, locale=False, offline=True, sha256=None,
+        runtime=None, verification=None, dynamic_choice=[], startup=None,
+        install=None, smoke=None, index=None, init_evidence=None, evidence=None,
+        accept=None, strict=strict, json=False,
+    )
+    report = checker.run(args)
+    if report["status"] != "pass":
+        issues = [
+            f"{f['level'].upper()} {f['code']} {f['path']}: {f['message']}"
+            for f in report["findings"]
+            if f["level"] == "error" or (strict and f["level"] == "warning")
+        ]
+        summary = "; ".join(issues[:5])
+        more = f" (+{len(issues) - 5} more)" if len(issues) > 5 else ""
+        raise ValueError(f"Staging failed offline pre-pack checks ({len(issues)} issue(s)): {summary}{more}")
+
+
+def pack_node(staging: Path, out_dir: Path, *, force: bool = False,
+              skip_check: bool = False, strict: bool = False) -> tuple[Path, Path, str, str, str]:
     if not staging.is_dir() or staging.is_symlink():
         raise ValueError(f"Staging path must be a real directory: {staging}")
     staging_real = staging.resolve()
@@ -42,6 +64,8 @@ def pack_node(staging: Path, out_dir: Path, *, force: bool = False) -> tuple[Pat
     out_real = out_dir.resolve()
     if out_real == staging_real or staging_real in out_real.parents:
         raise ValueError("Output directory must be outside the staging directory")
+    if not skip_check:
+        _preflight_staging(staging, strict=strict)
 
     name, version = _load_identity(staging)
     zip_path = out_dir / f"{name}-{version}.zip"
@@ -99,9 +123,14 @@ def main():
     parser.add_argument("staging", type=Path, help="Staged custom node directory")
     parser.add_argument("--out", type=Path, required=True, help="Output directory outside staging")
     parser.add_argument("--force", action="store_true", help="Overwrite existing ZIP and sidecar")
+    parser.add_argument("--strict", action="store_true", help="Fail pre-pack checks on warnings too")
+    parser.add_argument("--skip-check", action="store_true",
+                        help="Skip offline pre-pack check (not recommended for release builds)")
     args = parser.parse_args()
     try:
-        zip_path, sha_path, digest, name, version = pack_node(args.staging, args.out, force=args.force)
+        zip_path, sha_path, digest, name, version = pack_node(
+            args.staging, args.out, force=args.force, skip_check=args.skip_check, strict=args.strict
+        )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(f"ZIP     {zip_path}")
