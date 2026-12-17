@@ -122,3 +122,19 @@ class SourceChecks(unittest.TestCase):
                "web/local.js": b"import {app} from '../../scripts/app.js'"}), [
             ("warning", "RUNTIME_NETWORK", "__init__.py:2"), ("warning", "REMOTE_MODEL", "__init__.py:3"),
             ("warning", "REMOTE_WEB", "web/app.js:2"), ("warning", "REMOTE_WEB", "web/base.css:1")])
+
+    def test_extra_network_and_git_clone_detectors(self):
+        result = findings(
+            "import aiohttp, gdown, subprocess\n"
+            "from modelscope.hub.snapshot_download import snapshot_download as ms_dl\n"
+            "aiohttp.ClientSession()\n"
+            "def run():\n"
+            "    gdown.download(url)\n"
+            "    ms_dl('org/repo')\n"
+            "    subprocess.run(['git', 'clone', 'https://example.org/repo.git'])\n")
+        self.assertCountEqual(result, [
+            ("error", "STARTUP_NETWORK", "__init__.py:3"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:5"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:6"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:7"),
+        ])

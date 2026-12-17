@@ -1,4 +1,4 @@
 interface:
   display_name: "ComfyUI Node Check"
-  short_description: "Check ComfyUI node translations, ports and offline packages"
-  default_prompt: "Use $comfyui-node-check to compare my translated ComfyUI node with upstream and report any outstanding acceptance checks."
+  short_description: "Author, check, translate and package offline-safe ComfyUI custom nodes"
+  default_prompt: "Use $comfyui-node-check to scaffold or review a ComfyUI custom node for offline safety, memory preflight, workflow compatibility and release acceptance."

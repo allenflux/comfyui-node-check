@@ -15,6 +15,10 @@ _LOAD = {"torch.load", "torch.jit.load", "torch.hub.load", "safetensors.torch.lo
          "comfy.utils.load_torch_file", "onnxruntime.InferenceSession"}
 _NET = re.compile(r"(?:httpx|requests)(?:\.api)?\.(?:get|post|put|delete|head|patch|request|options)"
                   r"|urllib\.request\.url(?:open|retrieve)|socket\.create_connection"
+                  r"|aiohttp\.ClientSession|urllib3\.(?:PoolManager|request)"
+                  r"|http\.client\.HTTP(?:S)?Connection"
+                  r"|gdown\.download(?:_folder)?|huggingface_hub\.HfApi"
+                  r"|modelscope\.hub(?:\.file_download)?\.(?:snapshot_download|model_file_download)"
                   r"|torch\.hub\.(?:download_url_to_file|load_state_dict_from_url)")
 _ALLOC = re.compile(r"(?:torch|numpy|np)\.(?:cat|concat|concatenate|stack|empty|zeros|ones|full"
                     r"|randn?|repeat|tile|empty_like|zeros_like|ones_like)"
@@ -25,7 +29,7 @@ _COMMAND = re.compile(r"(?:subprocess\.(?:Popen|run|call|check_call|check_output
                       r"|os\.(?:system|popen|exec\w+)|asyncio\.create_subprocess_(?:shell|exec))")
 _INSTALL = re.compile(r"(?:^|[\s/\\])(?:pip[0-9.]*|uv)(?:\.exe)?\s+"
                       r"(?:--?\w[\w-]*\s+)*(?:install|sync|add)(?:$|\s)")
-_DOWNLOAD = re.compile(r"(?:^|[\s/\\])(?:curl|wget)(?:\.exe)?\s+")
+_DOWNLOAD = re.compile(r"(?:^|[\s/\\])(?:(?:curl|wget)(?:\.exe)?\s+|git(?:\.exe)?\s+clone(?:\s|$))")
 _WEB = re.compile(
     rb"""(?:\b(?:fetch|import|url)\s*\(\s*|\b(?:src|href)\s*=\s*|\b(?:import|from)\s+(?=['"]))"""
     rb"""['"`]?(?:https?:)?//[\w-]""", re.I,

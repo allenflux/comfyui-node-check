@@ -1,0 +1,28 @@
+{
+  "ExampleOfflineScale": {
+    "display_name": "Example Offline Scale",
+    "inputs": {
+      "image": {
+        "name": "Image",
+        "tooltip": "Input image batch [B, H, W, C]"
+      },
+      "width": {
+        "name": "Width",
+        "tooltip": "Target output width in pixels"
+      },
+      "height": {
+        "name": "Height",
+        "tooltip": "Target output height in pixels"
+      },
+      "mode": {
+        "name": "Mode",
+        "tooltip": "Interpolation mode"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "Image"
+      }
+    }
+  }
+}

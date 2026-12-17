@@ -19,6 +19,29 @@ JUNK = {".git", ".venv", "__pycache__", ".DS_Store", ".tracking", ".pytest_cache
         ".mypy_cache", ".ruff_cache", "__MACOSX"}
 ROOT_FILES = ("__init__.py", "pyproject.toml", "LICENSE", "PACKAGING.md", "comfy-nodes.json")
 SOURCE = (".py", ".js", ".ts", ".mjs", ".cjs", ".html", ".css", ".jsx", ".tsx", ".vue")
+NATIVE_HEADER_BYTES = 64
+_ELF_MACHINES = {0x03: "x86", 0x28: "arm", 0x3E: "x86_64", 0xB7: "aarch64"}
+_MACHO_MAGIC = (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe",
+                b"\xfe\xed\xfa\xce", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca")
+
+
+def is_native(path):
+    lower = path.lower()
+    return lower.endswith((".so", ".dll", ".dylib", ".pyd")) or ".so." in Path(lower).name
+
+
+def is_license_file(path):
+    return "/" not in path and path.lower().startswith(("license", "copying"))
+
+
+def _is_private_file(path):
+    base = Path(path).name
+    lower = base.lower()
+    if lower in {".env", "id_rsa", "id_ed25519", ".pypirc", ".netrc", ".npmrc"}:
+        return True
+    if lower.startswith(".env.") and not lower.endswith((".example", ".sample", ".template")):
+        return True
+    return False
 
 
 def read_file(path, limit):
@@ -98,13 +121,20 @@ def collect(entries, archive=None):
             raise ValueError("Exceeded 20,000 files or 2 GiB expanded size")
         keep = (name in ROOT_FILES or name.endswith(SOURCE)
                 or (name.endswith(".json") and "locales" in name.split("/"))
-                or name == "requirements.txt")
+                or name == "requirements.txt" or is_license_file(name))
+        native = not keep and is_native(name)
         if keep:
             retained += size
             if size > LIMITS.get(name, 16 * MIB) or retained > 128 * MIB:
                 raise ValueError(f"File or combined scan limit exceeded at {name!r}")
         if archive is None:
-            result[name] = read_file(item, size) if keep else b""
+            if keep:
+                result[name] = read_file(item, size)
+            elif native:
+                with item.open("rb") as stream:
+                    result[name] = stream.read(NATIVE_HEADER_BYTES)
+            else:
+                result[name] = b""
         else:
             # Stream every member to EOF so the ZIP reader verifies its CRC.
             with archive.open(item) as stream:
@@ -112,6 +142,11 @@ def collect(entries, archive=None):
                     result[name] = stream.read(size + 1)
                     if len(result[name]) != size:
                         raise ValueError(f"Unexpected member length: {name!r}")
+                elif native:
+                    head = stream.read(NATIVE_HEADER_BYTES)
+                    result[name] = head
+                    while stream.read(MIB):
+                        pass
                 else:
                     result[name] = b""
                     while stream.read(MIB):
@@ -162,17 +197,39 @@ def checksum(path, digest, expected, required, emit):
             emit("error", "SHA256", path.name, "ZIP differs from the expected SHA-256")
 
 
+def _check_native(files, emit):
+    for name, head in files.items():
+        if not is_native(name):
+            continue
+        lower = name.lower()
+        if lower.endswith((".dll", ".pyd", ".dylib")):
+            emit("error", "NATIVE_NON_LINUX", name,
+                 "Remove macOS/Windows native binaries; offline Linux packs must ship Linux ELF .so only.")
+            continue
+        if head.startswith(_MACHO_MAGIC) or head.startswith(b"MZ"):
+            emit("error", "NATIVE_NON_LINUX", name,
+                 "Shared library is macOS Mach-O or Windows PE, not Linux ELF.")
+        elif not head.startswith(b"\x7fELF"):
+            emit("error", "NATIVE_FORMAT", name,
+                 "Expected a valid Linux ELF shared library (.so).")
+        elif len(head) >= 20:
+            bits = "ELF64" if head[4] == 2 else "ELF32" if head[4] == 1 else "ELF"
+            endian = "little" if head[5] == 1 else "big"
+            machine = int.from_bytes(head[18:20], endian)
+            arch = _ELF_MACHINES.get(machine, f"machine-0x{machine:x}")
+            emit("info", "NATIVE_ELF", name, f"Linux {bits} ({arch}) shared library detected.")
+
+
 def metadata(files, emit, *, archived):
-    for name in ROOT_FILES:
-        if name == "comfy-nodes.json":
-            continue  # checked by the schema validator
+    for name in ("__init__.py", "pyproject.toml", "PACKAGING.md"):
         if name not in files or not files[name].strip():
             emit("error", "PACK_ROOT", name, "Required at the root of an offline pack")
     for name in files:
         if name == "install.py" or (archived and is_junk(name)):
             emit("error", "PACK_CLEAN", name, "Remove install hooks and local build state")
-        if Path(name).name in {".env", "id_rsa", "id_ed25519", ".pypirc", ".netrc"}:
+        if _is_private_file(name):
             emit("error", "PRIVATE_FILE", name, "Exclude local credentials from distribution")
+    _check_native(files, emit)
     if "requirements.txt" in files and any(line.strip() and not line.lstrip().startswith(b"#")
                                            for line in files["requirements.txt"].splitlines()):
         emit("warning", "DEPENDENCIES", "requirements.txt", "Confirm all dependencies work without installation")
@@ -197,8 +254,15 @@ def metadata(files, emit, *, archived):
     if url.scheme not in {"http", "https"} or not url.hostname or url.username is not None:
         emit("error", "REPOSITORY", name, "Set project.urls.Repository to a credential-free web URL")
     license_path = field("project", "license", "file")
+    has_root_license = any(is_license_file(p) and files[p].strip() for p in files)
+    has_declared_file = bool(license_path and license_path in files and files[license_path].strip())
+    if license_path:
+        if not has_declared_file:
+            emit("error", "PACK_ROOT", license_path, "Declared license file is missing or empty")
+    elif not has_root_license:
+        emit("error", "PACK_ROOT", "LICENSE", "Required at the root of an offline pack")
     if not (field("project", "license").strip() or field("project", "license", "text").strip()
-            or (license_path and license_path in files)):
+            or has_declared_file):
         emit("error", "LICENSE", name, "Declare project.license and include its referenced file")
     project = config.get("project")
     if isinstance(project, dict) and project.get("dependencies"):

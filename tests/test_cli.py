@@ -201,5 +201,132 @@ class TestDistribution(unittest.TestCase):
             self.assertEqual(read(path)["plugins"][0]["name"], current["name"])
         skill = ROOT / "skills" / current["name"]
         self.assertIn("name: " + current["name"], (skill / "SKILL.md").read_text(encoding="utf-8"))
-        for guide in ("translation.md", "acceptance.md"):
+        for guide in ("translation.md", "acceptance.md", "authoring.md"):
             self.assertTrue((skill / "references" / guide).is_file())
+        res = subprocess.run(
+            [sys.executable, "-I", str(CHECK), "--offline", "--strict", "--json",
+             str(ROOT / "examples/offline-node")],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(json.loads(res.stdout)["node_ids"], ["ExampleOfflineScale"])
+
+
+class TestNewCapabilities(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_flexible_license_file_and_private_files(self):
+        data = {"version": 1, "nodes": [{"id": "Demo",
+                "schema": {"name": "Demo", "input": {}, "output": ["INT"],
+                           "python_module": "custom_nodes.demo"}}]}
+        meta = META.replace('file = "LICENSE"', 'file = "LICENSE.txt"')
+        files = {
+            "__init__.py": 'NODE_CLASS_MAPPINGS = {"Demo": Demo}\n',
+            "comfy-nodes.json": json.dumps(data),
+            "PACKAGING.md": "Provenance",
+            "pyproject.toml": meta,
+            "LICENSE.txt": "MIT",
+            ".env.example": "EXAMPLE=1\n",
+        }
+        zp = self.root / "demo.zip"
+        with ZipFile(zp, "w") as z:
+            for k, v in files.items():
+                z.writestr(k, v)
+        sha = hashlib.sha256(zp.read_bytes()).hexdigest()
+        (self.root / "demo.zip.sha256").write_text(f"{sha}  demo.zip\n")
+        res = subprocess.run([sys.executable, "-I", str(CHECK), "--offline", "--strict", "--json", str(zp)],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+        files[".env.production"] = "SECRET=1\n"
+        with ZipFile(zp, "w") as z:
+            for k, v in files.items():
+                z.writestr(k, v)
+        sha = hashlib.sha256(zp.read_bytes()).hexdigest()
+        (self.root / "demo.zip.sha256").write_text(f"{sha}  demo.zip\n")
+        res = subprocess.run([sys.executable, "-I", str(CHECK), "--offline", "--json", str(zp)],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1)
+        codes = [f["code"] for f in json.loads(res.stdout)["findings"]]
+        self.assertIn("PRIVATE_FILE", codes)
+
+    def test_native_binary_header_validation(self):
+        data = {"version": 1, "nodes": [{"id": "Demo",
+                "schema": {"name": "Demo", "input": {}, "output": ["INT"],
+                           "python_module": "custom_nodes.demo"}}]}
+        base = {
+            "__init__.py": b'NODE_CLASS_MAPPINGS = {"Demo": Demo}\n',
+            "comfy-nodes.json": json.dumps(data).encode(),
+            "PACKAGING.md": b"Provenance",
+            "pyproject.toml": META.encode(),
+            "LICENSE": b"MIT",
+        }
+        # Minimal valid ELF64 little-endian x86_64 header
+        elf_x86_64 = bytearray(64)
+        elf_x86_64[0:4] = b"\x7fELF"
+        elf_x86_64[4] = 2  # 64-bit
+        elf_x86_64[5] = 1  # little endian
+        elf_x86_64[18:20] = (0x3E).to_bytes(2, "little")
+
+        for filename, payload, expected_ok, expected_code in [
+            ("_ok.so", bytes(elf_x86_64), True, "NATIVE_ELF"),
+            ("_mac.so", b"\xcf\xfa\xed\xfe" + b"\x00" * 60, False, "NATIVE_NON_LINUX"),
+            ("_win.dll", b"MZ" + b"\x00" * 62, False, "NATIVE_NON_LINUX"),
+            ("_bad.so", b"NOT_AN_ELF_FILE" + b"\x00" * 49, False, "NATIVE_FORMAT"),
+        ]:
+            with self.subTest(filename=filename):
+                zp = self.root / f"{filename}.zip"
+                with ZipFile(zp, "w") as z:
+                    for k, v in {**base, filename: payload}.items():
+                        z.writestr(k, v)
+                sha = hashlib.sha256(zp.read_bytes()).hexdigest()
+                (self.root / f"{filename}.zip.sha256").write_text(f"{sha}  {zp.name}\n")
+                res = subprocess.run([sys.executable, "-I", str(CHECK), "--offline", "--json", str(zp)],
+                                     capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0 if expected_ok else 1, res.stdout + res.stderr)
+                codes = [f["code"] for f in json.loads(res.stdout)["findings"]]
+                self.assertIn(expected_code, codes)
+
+    def test_scaffold_and_deterministic_pack(self):
+        scaffold_script = ROOT / "skills/comfyui-node-check/scripts/scaffold.py"
+        pack_script = ROOT / "skills/comfyui-node-check/scripts/pack.py"
+        for style in ("v1", "v3"):
+            with self.subTest(style=style):
+                pkg_dir = self.root / f"node-{style}"
+                res = subprocess.run(
+                    [sys.executable, "-I", str(scaffold_script), str(pkg_dir),
+                     "--name", f"sample-{style}-offline", "--node-id", f"Sample{style.upper()}Node",
+                     "--publisher", "acme", "--repo", "https://example.org/sample", "--style", style],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                # Static review passes with zero errors and resolves the node ID (including V3!)
+                chk = subprocess.run([sys.executable, "-I", str(CHECK), "--json", str(pkg_dir)],
+                                     capture_output=True, text=True)
+                self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+                doc = json.loads(chk.stdout)
+                self.assertEqual(doc["node_ids"], [f"Sample{style.upper()}Node"])
+
+        # Pack examples/offline-node twice into two dirs and confirm deterministic identical SHA-256
+        d1, d2 = self.root / "dist1", self.root / "dist2"
+        for d in (d1, d2):
+            p = subprocess.run([sys.executable, "-I", str(pack_script),
+                                str(ROOT / "examples/offline-node"), "--out", str(d)],
+                               capture_output=True, text=True)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        z1 = d1 / "example-offline-scale-1.0.0.zip"
+        z2 = d2 / "example-offline-scale-1.0.0.zip"
+        self.assertEqual(hashlib.sha256(z1.read_bytes()).hexdigest(),
+                         hashlib.sha256(z2.read_bytes()).hexdigest())
+        chk = subprocess.run([sys.executable, "-I", str(CHECK), "--offline", "--strict", str(z1)],
+                             capture_output=True, text=True)
+        self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+
+        # Refuse packing into staging dir itself
+        bad_out = subprocess.run([sys.executable, "-I", str(pack_script),
+                                  str(self.root / "node-v1"), "--out", str(self.root / "node-v1/dist")],
+                                 capture_output=True, text=True)
+        self.assertNotEqual(bad_out.returncode, 0)

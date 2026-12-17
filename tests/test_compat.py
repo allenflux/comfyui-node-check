@@ -204,6 +204,21 @@ NODE_CLASS_MAPPINGS = {"Test": Node}
         check_compat({**pack(), "locales/zh/nodeDefs.json": encode(locale)}, None, self.emit)
         self.assertCountEqual(self.issues, ["LOCALE_UNKNOWN_PORT_OR_ID", "LOCALE_UNPAIRED"])
 
+    def test_v3_static_entrypoint_resolution(self):
+        v3_init = b"from .nodes import MyExt\nasync def comfy_entrypoint():\n    return MyExt()\n"
+        v3_nodes = (
+            b"class AlphaNode:\n"
+            b"    @classmethod\n"
+            b"    def define_schema(cls):\n"
+            b"        return io.Schema(node_id='V3Alpha', display_name='Alpha')\n"
+            b"class MyExt:\n"
+            b"    async def get_node_list(self):\n"
+            b"        return [AlphaNode]\n"
+        )
+        ids = check_compat({"__init__.py": v3_init, "nodes.py": v3_nodes}, None, self.emit)
+        self.assertEqual(ids, ["V3Alpha"])
+        self.assertNotIn("REGISTRATION_UNKNOWN", self.issues)
+
 
 if __name__ == "__main__":
     unittest.main()

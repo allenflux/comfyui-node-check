@@ -1,0 +1,13 @@
+[project]
+name = "example-offline-scale"
+version = "1.0.0"
+description = "Example Offline Scale - offline-safe ComfyUI custom node"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/allenflux/comfyui-node-check"
+
+[tool.comfy]
+PublisherId = "example"
+DisplayName = "Example Offline Scale"

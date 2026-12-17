@@ -321,6 +321,71 @@ def _check_function(cls, schema, module, emit):
              f"{cls.name}.{name} may not accept input keyword(s) {sorted(unknown)!r}.")
 
 
+def _v3_node_id(cls):
+    """Extract a literal V3 io.Schema(node_id='...') when statically visible."""
+    for stmt in cls.body:
+        if not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)) or stmt.name != "define_schema":
+            continue
+        returns = [s for s in stmt.body if isinstance(s, ast.Return) and isinstance(s.value, ast.Call)]
+        if len(returns) != 1:
+            return None
+        call = returns[0].value
+        func = call.func
+        leaf = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+        if leaf != "Schema":
+            return None
+        for kw in call.keywords:
+            if kw.arg == "node_id" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                return kw.value.value
+    return None
+
+
+def _v3_source(files, resolve, root, emit, path):
+    """Resolve simple literal V3 comfy_entrypoint -> ComfyExtension.get_node_list()."""
+    if root not in files:
+        return {}
+    try:
+        tree = ast.parse(files[root].decode("utf-8-sig"))
+    except (SyntaxError, ValueError, RecursionError):
+        return {}
+    entry = next((s for s in tree.body
+                  if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name == "comfy_entrypoint"), None)
+    if entry is None:
+        return {}
+    returns = [s for s in entry.body if isinstance(s, ast.Return) and isinstance(s.value, ast.Call)]
+    if len(returns) != 1:
+        return {}
+    ext_func = returns[0].value.func
+    if not isinstance(ext_func, ast.Name):
+        return {}
+    ext_def = resolve(root, ext_func.id)
+    if not ext_def or not isinstance(ext_def[1], ast.ClassDef):
+        return {}
+    ext_mod, ext_cls = ext_def
+    getter = next((s for s in ext_cls.body
+                   if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name == "get_node_list"), None)
+    if getter is None:
+        return {}
+    node_returns = [s for s in getter.body if isinstance(s, ast.Return)
+                    and isinstance(s.value, (ast.List, ast.Tuple))]
+    if len(node_returns) != 1:
+        return {}
+    result = {}
+    for elt in node_returns[0].value.elts:
+        if not isinstance(elt, ast.Name):
+            return {}
+        cls_def = resolve(ext_mod, elt.id)
+        if not cls_def or not isinstance(cls_def[1], ast.ClassDef):
+            return {}
+        node = _v3_node_id(cls_def[1])
+        if node is None:
+            return {}
+        if not node.strip() or node in result:
+            emit("error", "NODE_ID_INVALID", path, f"Empty or duplicate class_type {node!r}.")
+        result[node] = {"schema": {}}
+    return result
+
+
 def _source(files, emit, path):
     """Follow simple relative imports only. Dynamic registrations need a snapshot."""
     cache = {}
@@ -368,7 +433,7 @@ def _source(files, emit, path):
             root = modules[0]
     module, mapping = resolve(root, "NODE_CLASS_MAPPINGS") or (None, None)
     if not isinstance(mapping, ast.Dict) or not mapping.keys:
-        return {}
+        return _v3_source(files, resolve, root, emit, path)
     result = {}
     for key, ref in zip(mapping.keys, mapping.values):
         if not isinstance(key, ast.Constant) or not isinstance(key.value, str):

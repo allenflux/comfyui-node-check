@@ -1,5 +1,5 @@
 name: ComfyUI Node Check
-description: Check a ComfyUI custom node or translation without importing it
+description: Check a ComfyUI custom node, translation, or offline ZIP acceptance record without importing it
 inputs:
   target:
     description: Path to the candidate node, ZIP, manifest, or translation file
@@ -21,6 +21,33 @@ inputs:
   runtime:
     description: Path to the observed package manifest or package-only object_info
     required: false
+  verification:
+    description: Path to a detached runtime verifier JSON result for this ZIP
+    required: false
+  startup:
+    description: Path to a detached startup status report JSON
+    required: false
+  install:
+    description: Path to a detached offline installer summary JSON
+    required: false
+  smoke-summary:
+    description: Path to workflow smoke summary.json (requires smoke-cases)
+    required: false
+  smoke-cases:
+    description: Path to workflow smoke cases.json (requires smoke-summary)
+    required: false
+  index:
+    description: Path to a detached registry index report JSON
+    required: false
+  evidence:
+    description: Path to a completed acceptance evidence JSON
+    required: false
+  accept:
+    description: Release acceptance stage (pre or published)
+    required: false
+  json-out:
+    description: Optional file path to save the full JSON report
+    required: false
 runs:
   using: composite
   steps:
@@ -33,6 +60,15 @@ runs:
         STRICT: ${{ inputs.strict }}
         ZIP_DIGEST: ${{ inputs.sha256 }}
         OBSERVED_PATH: ${{ inputs.runtime }}
+        VERIFICATION_PATH: ${{ inputs.verification }}
+        STARTUP_PATH: ${{ inputs.startup }}
+        INSTALL_PATH: ${{ inputs.install }}
+        SMOKE_SUMMARY_PATH: ${{ inputs.smoke-summary }}
+        SMOKE_CASES_PATH: ${{ inputs.smoke-cases }}
+        INDEX_PATH: ${{ inputs.index }}
+        EVIDENCE_PATH: ${{ inputs.evidence }}
+        ACCEPT_STAGE: ${{ inputs.accept }}
+        JSON_OUT_PATH: ${{ inputs.json-out }}
       run: |
         set -euo pipefail
         args=()
@@ -46,4 +82,22 @@ runs:
         if [[ -n "$BASELINE_PATH" ]]; then args+=("--baseline=$BASELINE_PATH"); fi
         if [[ -n "$ZIP_DIGEST" ]]; then args+=("--sha256=$ZIP_DIGEST"); fi
         if [[ -n "$OBSERVED_PATH" ]]; then args+=("--runtime=$OBSERVED_PATH"); fi
-        python3 -I "$GITHUB_ACTION_PATH/skills/comfyui-node-check/scripts/check.py" "${args[@]}" -- "$TARGET_PATH"
+        if [[ -n "$VERIFICATION_PATH" ]]; then args+=("--verification=$VERIFICATION_PATH"); fi
+        if [[ -n "$STARTUP_PATH" ]]; then args+=("--startup=$STARTUP_PATH"); fi
+        if [[ -n "$INSTALL_PATH" ]]; then args+=("--install=$INSTALL_PATH"); fi
+        if [[ -n "$SMOKE_SUMMARY_PATH" || -n "$SMOKE_CASES_PATH" ]]; then
+          if [[ -z "$SMOKE_SUMMARY_PATH" || -z "$SMOKE_CASES_PATH" ]]; then
+            echo "Both smoke-summary and smoke-cases must be provided together" >&2
+            exit 2
+          fi
+          args+=(--smoke "$SMOKE_SUMMARY_PATH" "$SMOKE_CASES_PATH")
+        fi
+        if [[ -n "$INDEX_PATH" ]]; then args+=("--index=$INDEX_PATH"); fi
+        if [[ -n "$EVIDENCE_PATH" ]]; then args+=("--evidence=$EVIDENCE_PATH"); fi
+        if [[ -n "$ACCEPT_STAGE" ]]; then args+=("--accept=$ACCEPT_STAGE"); fi
+        if [[ -n "$JSON_OUT_PATH" ]]; then
+          mkdir -p "$(dirname "$JSON_OUT_PATH")"
+          python3 -I "$GITHUB_ACTION_PATH/skills/comfyui-node-check/scripts/check.py" "${args[@]}" --json -- "$TARGET_PATH" > "$JSON_OUT_PATH"
+        else
+          python3 -I "$GITHUB_ACTION_PATH/skills/comfyui-node-check/scripts/check.py" "${args[@]}" -- "$TARGET_PATH"
+        fi

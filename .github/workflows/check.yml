@@ -27,3 +27,8 @@ jobs:
           baseline: examples/translated/locales/en/nodeDefs.json
           profile: locale
           strict: 'true'
+      - uses: ./
+        with:
+          target: examples/offline-node
+          profile: offline
+          strict: 'true'

@@ -1,0 +1,28 @@
+{
+  "ExampleOfflineScale": {
+    "display_name": "Example Offline Scale",
+    "inputs": {
+      "image": {
+        "name": "图像",
+        "tooltip": "输入图像批次 [B, H, W, C]"
+      },
+      "width": {
+        "name": "宽度",
+        "tooltip": "目标输出宽度（像素）"
+      },
+      "height": {
+        "name": "高度",
+        "tooltip": "目标输出高度（像素）"
+      },
+      "mode": {
+        "name": "插值模式",
+        "tooltip": "图像缩放插值算法"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "图像"
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # 离线节点验收手册
 
-普通汉化用 [翻译检查](translation.md)。以下流程适用于需要保留工作流兼容性、离线安装和目标环境验收的节点包。检查器只读数据，不启动服务，不签名，不上传。记录由测试人员提供，检查器只能核对内容是否一致。
+普通汉化用 [翻译检查](translation.md)，从零开发新离线节点先看 [新离线节点开发指南](authoring.md)。以下流程适用于需要保留工作流兼容性、离线安装和目标环境验收的节点包。检查器只读数据，不启动服务，不签名，不上传。记录由测试人员提供，检查器只能核对内容是否一致。
 
 ## 1. 固定交付物
 
@@ -9,7 +9,7 @@
 - Python 依赖放入 `_vendor/`，保留许可证、数据和子依赖。固定来源版本、摘要和每一处改动。检查直接、延迟和内部导入都使用包相对路径。移除全局同名包后验证 `__file__`，避免更改 `sys.path` 或借用其他节点的同名模块。
 - Rust 模块在目标 Linux 架构和 glibc 基线上构建锁定版本的 cdylib。用 `file`、`readelf -h -d -Ws --version-info` 检查 ELF、依赖、符号和版本。FFI 使用定宽类型、明确长度和容量、可检查的状态码、明确的缓冲区所有权及配套释放函数。核对 ctypes 参数、返回类型、对齐、溢出检查和可失败分配。隔离验证边界、错误、释放和重复调用。禁止 panic 跨越 ABI。
 - 在包内 `PACKAGING.md` 写明来源、许可证、依赖、改动、支持范围、目标环境和测试计划。验收结束后把最终 ZIP 摘要和实测记录放在**包外**，避免回写改变被验收的字节。发布后修改内容必须递增版本。
-- ZIP 根目录直接包含 `__init__.py`、`pyproject.toml`、`LICENSE`、`PACKAGING.md` 和 `comfy-nodes.json`。版本使用三段数字。示例元数据如下。
+- ZIP 根目录直接包含 `__init__.py`、`pyproject.toml`、`LICENSE`（或 `pyproject.toml` 中 `project.license.file` 指定的根目录许可证文件）、`PACKAGING.md` 和 `comfy-nodes.json`。版本使用三段数字。可用 `python3 -I "$S/pack.py" <staging> --out <dist>` 在暂存目录之外生成确定性 ZIP 与 `.zip.sha256`。打包前确保不含 `install.py`、`.env`/密钥文件和 macOS/Windows 原生二进制（检查器会校验 `.so` 的 Linux ELF 文件头）。示例元数据如下。
 
 ```toml
 [project]
@@ -47,7 +47,7 @@ python3 -I "$S/check.py" observed.json --baseline upstream.json
 
 ## 4. 实际执行与资源验证
 
-使用同一个输入和种子，对照上游核验正常、边界和错误路径。记录输入尺寸、预期值、容差和实际值。检查目标节点的执行历史、输出、可选分支、网页扩展与实际支持的设备。注册、命中缓存、排队、停止、超时均不算成功执行。可使用 [comfyui-workflow-checks](https://github.com/allenflux/comfyui-workflow-checks) 中对应包的测试案例。预览尺寸正确仍需核对功能和内容。
+使用同一个输入和种子，对照上游核验正常、边界和错误路径。记录输入尺寸、预期值、容差和实际值。检查目标节点的执行历史、输出、可选分支、网页扩展与实际支持的设备。注册、命中缓存、排队、停止、超时均不算成功执行（执行前建议先调用 `POST /free` 清除 ComfyUI 执行缓存）。可使用 [comfyui-workflow-checks](https://github.com/allenflux/comfyui-workflow-checks) 的 `--bust-cache`、`--inventory` 与 `reliability.py --mode oom_guard` 产出对应的冒烟与超限恢复记录。预览尺寸正确仍需核对功能和内容。
 
 1. 在解码、缩放、拼接、设备拷贝和 FFI 前，按 batch、帧、宽、高、通道和 dtype 核算同时存活的输入、输出、中间副本、拼接和临时空间。总峰值包括已驻留输入，比较剩余预算时只计额外峰值。
 2. 分别检查 RAM、VRAM 和 CPU 回退。目标分支提供时，在 CPU 分配前调用 `comfy.memory_management.check_cpu_allocation`。显存保留余量，沿用宿主卸载和分块机制。统一内存设备同时考虑主机占用。原生层检查形状、步长、乘加溢出和分配失败。

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "ExampleOfflineScale",
+      "name": "Example Offline Scale",
+      "category": "Examples/Offline",
+      "schema": {
+        "name": "ExampleOfflineScale",
+        "display_name": "Example Offline Scale",
+        "category": "Examples/Offline",
+        "python_module": "custom_nodes.example-offline-scale",
+        "input": {
+          "required": {
+            "image": ["IMAGE", {"tooltip": "Input image batch [B, H, W, C]"}],
+            "width": ["INT", {"default": 512, "min": 16, "max": 8192, "step": 8, "tooltip": "Target output width in pixels"}],
+            "height": ["INT", {"default": 512, "min": 16, "max": 8192, "step": 8, "tooltip": "Target output height in pixels"}],
+            "mode": [["bilinear", "nearest", "bicubic"], {"default": "bilinear", "tooltip": "Interpolation mode"}]
+          }
+        },
+        "input_order": {
+          "required": ["image", "width", "height", "mode"]
+        },
+        "output": ["IMAGE"],
+        "output_name": ["image"],
+        "output_is_list": [false],
+        "output_node": false,
+        "is_input_list": false
+      }
+    }
+  ]
+}

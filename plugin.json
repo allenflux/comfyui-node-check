@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "comfyui-node-check",
-  "version": "1.0.0",
-  "description": "Check ComfyUI custom node ports, translations and offline ZIPs against upstream interfaces and recorded acceptance tests.",
+  "version": "1.1.0",
+  "description": "Author, check, translate, package and accept ComfyUI custom nodes with offline safety, OOM-resilient memory guards and upstream interface checks.",
   "author": {
     "name": "allenflux",
     "url": "https://github.com/allenflux"
@@ -12,6 +12,7 @@
   "keywords": [
     "comfyui",
     "custom-nodes",
+    "authoring",
     "translation",
     "i18n",
     "verification",
@@ -21,8 +22,8 @@
     "com.openai": {
       "interface": {
         "displayName": "ComfyUI Node Check",
-        "shortDescription": "检查 ComfyUI 自定义节点的翻译、改写与离线包验收记录",
-        "longDescription": "对照上游节点检查 class_type、输入输出、选项和翻译占位符。检查启动时联网、安装依赖、内存分配及 ZIP 元数据，核对运行时清单与验收证据。内置 Python 检查器只读本地文件，可独立运行。",
+        "shortDescription": "编写新 ComfyUI 离线自定义节点，以及翻译检查、打包与发布验收",
+        "longDescription": "提供新离线自定义节点的脚手架、防爆内存模板与确定性打包工具；对照上游检查 class_type、输入输出、选项和翻译占位符；检查启动联网、运行时安装、全局导入污染、Linux ELF 原生库、ZIP 元数据与运行验收证据。",
         "developerName": "allenflux",
         "category": "Developer Tools",
         "capabilities": [
@@ -33,9 +34,9 @@
         "supportURL": "https://github.com/allenflux/comfyui-node-check/issues",
         "privacyPolicyURL": "https://github.com/allenflux/comfyui-node-check/blob/main/PRIVACY.md",
         "defaultPrompt": [
+          "按离线与防爆内存规范帮我新建一个 ComfyUI 自定义节点并完成静态自检。",
           "对照上游检查这个 ComfyUI 节点的翻译，列出会破坏旧工作流的改动。",
-          "检查离线节点 ZIP 和运行报告，告诉我还有哪些项目未验收。",
-          "Review this custom node for startup, dependency and RAM/VRAM risks."
+          "检查离线节点 ZIP 和运行报告，告诉我还有哪些项目未验收。"
         ],
         "brandColor": "#087864",
         "logo": "./assets/logo.png",
