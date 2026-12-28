@@ -102,6 +102,12 @@ class TestCLI(unittest.TestCase):
                 del self.files[bad]
         self.assertFalse((self.root.parent / "outside").exists())
 
+    def test_security_rce_fails_even_in_review_profile(self):
+        bad = self.root / "bad_rce.py"
+        bad.write_text("def run(code): return eval(code)\nNODE_CLASS_MAPPINGS = {}\n")
+        doc = self.check(target=bad, ok=False)
+        self.assertTrue(any(f["level"] == "error" and f["code"] == "DYNAMIC_EXEC" for f in doc["findings"]))
+
     def test_offline_only_policy(self):
         self.files.update({"install.py": "pass", ".git/config": "demo", "_vendor/__pycache__/x.pyc": "x",
                            "pyproject.toml": META.replace("1.2.3", "01.2.3")})
@@ -201,7 +207,7 @@ class TestDistribution(unittest.TestCase):
             self.assertEqual(read(path)["plugins"][0]["name"], current["name"])
         skill = ROOT / "skills" / current["name"]
         self.assertIn("name: " + current["name"], (skill / "SKILL.md").read_text(encoding="utf-8"))
-        for guide in ("translation.md", "acceptance.md", "authoring.md"):
+        for guide in ("translation.md", "acceptance.md", "authoring.md", "security.md"):
             self.assertTrue((skill / "references" / guide).is_file())
         res = subprocess.run(
             [sys.executable, "-I", str(CHECK), "--offline", "--strict", "--json",

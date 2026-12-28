@@ -115,13 +115,116 @@ class SourceChecks(unittest.TestCase):
     def test_offline_asset_warnings(self):
         self.assertCountEqual(findings(
             "def execute():\n"
-            "    requests.get(url)\n"
+            "    requests.get(url, timeout=(10, 30))\n"
             "    Model.from_pretrained(path)\n",
             **{"web/app.js": b"// derived from https://example.org\nfetch('https://example.org/lib')",
                "web/base.css": b"p { background: url(//example.org/a.png) }",
                "web/local.js": b"import {app} from '../../scripts/app.js'"}), [
             ("warning", "RUNTIME_NETWORK", "__init__.py:2"), ("warning", "REMOTE_MODEL", "__init__.py:3"),
             ("warning", "REMOTE_WEB", "web/app.js:2"), ("warning", "REMOTE_WEB", "web/base.css:1")])
+
+    def test_security_rce_shell_deserialize_and_no_pytorch_eval_false_positive(self):
+        result = findings(
+            "import importlib, os, pickle, subprocess, yaml\n"
+            "from simpleeval import simple_eval\n"
+            "def execute(code, mod_name, raw, path):\n"
+            "    model.eval()\n"
+            "    yaml.safe_load(raw)\n"
+            "    yaml.load(raw, Loader=yaml.SafeLoader)\n"
+            "    eval(code)\n"
+            "    exec(code)\n"
+            "    simple_eval(code)\n"
+            "    subprocess.run(code, shell=True)\n"
+            "    os.system(code)\n"
+            "    pickle.loads(raw)\n"
+            "    yaml.load(raw)\n"
+            "    torch.load(path, weights_only=False)\n"
+            "    importlib.import_module('json')\n"
+            "    importlib.import_module(mod_name)\n")
+        self.assertCountEqual(result, [
+            ("error", "DYNAMIC_EXEC", "__init__.py:7"),
+            ("error", "DYNAMIC_EXEC", "__init__.py:8"),
+            ("error", "DYNAMIC_EXEC", "__init__.py:9"),
+            ("error", "SHELL_INJECTION", "__init__.py:10"),
+            ("error", "SHELL_INJECTION", "__init__.py:11"),
+            ("error", "UNSAFE_DESERIALIZE", "__init__.py:12"),
+            ("error", "UNSAFE_DESERIALIZE", "__init__.py:13"),
+            ("warning", "UNSAFE_DESERIALIZE", "__init__.py:14"),
+            ("warning", "DYNAMIC_IMPORT", "__init__.py:16"),
+        ])
+
+    def test_credential_exfil_and_sensitive_routes(self):
+        result = findings(
+            "import os\n"
+            "def read_secret(var_name):\n"
+            "    a = os.getenv('FIXED_ENV')\n"
+            "    b = os.environ.get('FIXED_ENV')\n"
+            "    c = os.environ['FIXED_ENV']\n"
+            "    d = os.getenv(var_name)\n"
+            "    e = os.environ.get(var_name)\n"
+            "    f = os.environ[var_name]\n"
+            "    return a, b, c, d, e, f\n"
+            "@PromptServer.instance.routes.post('/custom/save_key')\n"
+            "async def save_key(request): pass\n"
+            "@PromptServer.instance.routes.get('/custom/status')\n"
+            "async def status(request): pass\n")
+        self.assertCountEqual(result, [
+            ("warning", "DYNAMIC_ENV_READ", "__init__.py:6"),
+            ("warning", "DYNAMIC_ENV_READ", "__init__.py:7"),
+            ("warning", "DYNAMIC_ENV_READ", "__init__.py:8"),
+            ("warning", "SENSITIVE_ROUTE", "__init__.py:10"),
+        ])
+
+    def test_bounded_downloads_timeouts_redirects_and_polling(self):
+        result = findings(
+            "import aiohttp, http.client, requests, subprocess, time, urllib.request, wget, yt_dlp\n"
+            "def bad(url, dst):\n"
+            "    requests.get(url)\n"
+            "    requests.get(url, timeout=(5, 20), allow_redirects=True)\n"
+            "    urllib.request.urlretrieve(url, dst)\n"
+            "    wget.download(url, dst)\n"
+            "    aiohttp.ClientSession()\n"
+            "    http.client.HTTPSConnection('example.com')\n"
+            "    subprocess.run(['yt-dlp', url])\n"
+            "    yt_dlp.YoutubeDL({'quiet': True})\n"
+            "    while True:\n"
+            "        time.sleep(1)\n"
+            "        requests.get(url, timeout=10)\n"
+            "def good(url):\n"
+            "    aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60))\n"
+            "    http.client.HTTPSConnection('example.com', timeout=30)\n"
+            "    subprocess.run(['yt-dlp', url], timeout=300)\n"
+            "    yt_dlp.YoutubeDL({'quiet': True, 'socket_timeout': 20, 'max_filesize': 1024})\n"
+            "    deadline = time.monotonic() + 60\n"
+            "    while True:\n"
+            "        if time.monotonic() > deadline: break\n"
+            "        requests.get(url, timeout=(5, 15))\n")
+        self.assertCountEqual(result, [
+            ("warning", "RUNTIME_NETWORK", "__init__.py:3"),
+            ("warning", "MISSING_TIMEOUT", "__init__.py:3"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:4"),
+            ("warning", "UNVALIDATED_REDIRECT", "__init__.py:4"),
+            ("warning", "UNBOUNDED_DOWNLOAD", "__init__.py:5"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:5"),
+            ("warning", "UNBOUNDED_DOWNLOAD", "__init__.py:6"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:7"),
+            ("warning", "MISSING_TIMEOUT", "__init__.py:7"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:8"),
+            ("warning", "MISSING_TIMEOUT", "__init__.py:8"),
+            ("warning", "MISSING_TIMEOUT", "__init__.py:9"),
+            ("warning", "UNBOUNDED_DOWNLOAD", "__init__.py:10"),
+            ("warning", "UNBOUNDED_POLL", "__init__.py:11"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:13"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:15"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:16"),
+            ("warning", "RUNTIME_NETWORK", "__init__.py:22"),
+        ])
+
+    def test_vendor_code_skipped_for_security_heuristics(self):
+        result = findings(
+            "from ._vendor import lib\n",
+            **{"_vendor/lib/__init__.py": b"import pickle\ndef f(b): return pickle.loads(b)\n"})
+        self.assertEqual(result, [])
 
     def test_extra_network_and_git_clone_detectors(self):
         result = findings(

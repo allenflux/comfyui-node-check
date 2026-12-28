@@ -1,7 +1,7 @@
 {
   "name": "comfyui-node-check",
-  "version": "1.1.1",
-  "description": "Author, check, translate, package and accept ComfyUI custom nodes with offline safety, OOM-resilient memory guards and upstream interface checks.",
+  "version": "1.2.0",
+  "description": "Author, check, translate, package and accept ComfyUI custom nodes with workflow security, bounded-download checks, offline safety, OOM-resilient memory guards and upstream interface checks.",
   "author": {
     "name": "allenflux",
     "url": "https://github.com/allenflux"
@@ -15,13 +15,14 @@
     "translation",
     "i18n",
     "verification",
-    "offline"
+    "offline",
+    "security"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "ComfyUI Node Check",
     "shortDescription": "编写新 ComfyUI 离线自定义节点，以及翻译检查、打包与发布验收",
-    "longDescription": "提供新离线自定义节点的脚手架、防爆内存模板与确定性打包工具；对照上游检查 class_type、输入输出、选项和翻译占位符；检查启动联网、运行时安装、全局导入污染、Linux ELF 原生库、ZIP 元数据与运行验收证据。",
+    "longDescription": "提供新离线自定义节点的脚手架、防爆内存模板与确定性打包工具；对照上游检查 class_type、输入输出、选项和翻译占位符；静态扫描工作流 RCE、凭证外带、SSRF、下载无超时/无上限、硬编码密钥、启动联网、运行时安装、全局导入污染、Linux ELF 原生库、ZIP 元数据与运行验收证据。",
     "developerName": "allenflux",
     "category": "Developer Tools",
     "capabilities": [

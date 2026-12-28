@@ -13,6 +13,7 @@ GATES = {
     "schema": "isolated registration on this ZIP in the target image",
     "workflow": "uncached execution, equivalent normal/boundary/error outputs and UI",
     "memory": "preflight, near/over budget, service survival and small follow-up",
+    "security": "no workflow RCE/credential leak, path/SSRF confinement, bounded downloads and timeouts",
     "record": "packaging notes, environment and reproducible test references",
     "registry": "download digest, signed report accepted, indexed schemas and exact ID resolution",
 }
@@ -142,7 +143,8 @@ def template(package, digest, runtime_hash, files):
         "gpu_required": None,
         "tests": dict.fromkeys(("offline", "wrong_digest_rejected", "no_install_hooks",
                                 "uncached_workflow", "boundary_cases", "preflight",
-                                "over_budget_safe", "same_process_recovery")),
+                                "over_budget_safe", "same_process_recovery",
+                                "security_and_bounded_downloads")),
         "measurements": dict.fromkeys((*MEASUREMENTS, *GPU)),
         "checks": {key: {"scope": scope, "result": "pending", "evidence": ""} for key, scope in gates.items()},
     }

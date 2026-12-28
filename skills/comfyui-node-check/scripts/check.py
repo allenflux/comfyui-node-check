@@ -63,8 +63,10 @@ def run(args):
     def emit(level, code, path, message):
         findings.append({"level": level, "code": code, "path": path, "message": message})
 
+    _ALWAYS_ERRORS = {"PY_SYNTAX", "HARDCODED_SECRET", "DYNAMIC_EXEC", "SHELL_INJECTION", "UNSAFE_DESERIALIZE"}
+
     def source_finding(level, code, path, message):
-        if not args.offline and level == "error" and code != "PY_SYNTAX":
+        if not args.offline and level == "error" and code not in _ALWAYS_ERRORS:
             level = "warning"
         emit(level, code, path, message)
 

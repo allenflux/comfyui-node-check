@@ -25,8 +25,27 @@ _ALLOC = re.compile(r"(?:torch|numpy|np)\.(?:cat|concat|concatenate|stack|empty|
                     r"|torch\.nn\.functional\.interpolate|cv2\.(?:resize|imdecode)|PIL\.Image\.new")
 _GUARDS = {"check_allocation", "check_cpu_allocation", "check_memory_budget",
            "_guard", "_guard_group", "_preflight_shape"}
-_COMMAND = re.compile(r"(?:subprocess\.(?:Popen|run|call|check_call|check_output|getoutput)"
+_COMMAND = re.compile(r"(?:subprocess\.(?:Popen|run|call|check_call|check_output|getoutput|getstatusoutput)"
                       r"|os\.(?:system|popen|exec\w+)|asyncio\.create_subprocess_(?:shell|exec))")
+_SHELL_ONLY = {"os.system", "os.popen", "subprocess.getoutput", "subprocess.getstatusoutput",
+               "asyncio.create_subprocess_shell"}
+_EXEC = {"eval", "exec", "builtins.eval", "builtins.exec",
+         "simpleeval.simple_eval", "simpleeval.SimpleEval", "SimpleEval"}
+_PICKLE_LOAD = {"pickle.load", "pickle.loads", "_pickle.load", "_pickle.loads",
+                "cPickle.load", "cPickle.loads", "marshal.load", "marshal.loads",
+                "dill.load", "dill.loads", "cloudpickle.load", "cloudpickle.loads"}
+_SAFE_YAML_LOADERS = {"SafeLoader", "CSafeLoader", "BaseLoader", "CBaseLoader"}
+_UNBOUNDED_DL = {"urllib.request.urlretrieve", "wget.download",
+                 "torch.hub.download_url_to_file", "torch.hub.load_state_dict_from_url"}
+_HTTP_TIMEOUT_CALLS = re.compile(r"(?:httpx|requests)(?:\.api)?\.(?:get|post|put|delete|head|patch|request|options)"
+                                 r"|urllib\.request\.urlopen|http\.client\.HTTP(?:S)?Connection"
+                                 r"|aiohttp\.ClientSession")
+_REDIRECT_CALLS = re.compile(r"(?:httpx|requests)(?:\.api)?\.(?:get|post|put|delete|head|patch|request|options)")
+_DL_SUBPROCESS_CMD = re.compile(r"(?:^|[\s/\\])(?:curl|wget|yt-dlp|youtube-dl)(?:\.exe)?(?:$|\s)")
+_SENSITIVE_ROUTE = re.compile(r"(?:^|/)(?:reboot|restart|save_key|set_key|api_key|secret|token|credential|"
+                              r"download|install|exec|eval|shell|omni_build)(?:$|/|_)", re.I)
+_POLL_BOUND_NAMES = {"deadline", "monotonic", "timeout", "max_retries", "max_attempts",
+                     "max_wait", "max_poll", "elapsed", "attempts", "retries"}
 _INSTALL = re.compile(r"(?:^|[\s/\\])(?:pip[0-9.]*|uv)(?:\.exe)?\s+"
                       r"(?:--?\w[\w-]*\s+)*(?:install|sync|add)(?:$|\s)")
 _DOWNLOAD = re.compile(r"(?:^|[\s/\\])(?:(?:curl|wget)(?:\.exe)?\s+|git(?:\.exe)?\s+clone(?:\s|$))")
@@ -89,12 +108,49 @@ class _Scan(ast.NodeVisitor):
 
     def scan(self, path, tree):
         self.path = path
+        self.in_vendor = path.startswith("_vendor/") or "/_vendor/" in path
         self.scope = self.module = _module(path)
         self.package = self.module if path.split("/")[-1] == "__init__.py" else self.module.rpartition(".")[0]
         self.aliases = {}
         self.owner = ""
         self.guarded = self.reported = False
         self.visit(tree)
+
+    def _kw(self, node, name):
+        for kw in node.keywords:
+            if kw.arg == name:
+                return kw.value
+        return None
+
+    def _is_const_str(self, node):
+        return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+    def _has_timeout(self, node, name):
+        if self._kw(node, "timeout") is not None:
+            return True
+        if name in {"urllib.request.urlopen", "http.client.HTTPConnection", "http.client.HTTPSConnection"}:
+            return len(node.args) >= 3
+        return False
+
+    def visit_While(self, node):
+        if not self.in_vendor and isinstance(node.test, ast.Constant) and node.test.value is True:
+            has_net = False
+            has_bound = False
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Name) and any(tok in sub.id.lower() for tok in _POLL_BOUND_NAMES):
+                    has_bound = True
+                elif isinstance(sub, ast.Attribute) and sub.attr.lower() in _POLL_BOUND_NAMES:
+                    has_bound = True
+                elif isinstance(sub, ast.Call):
+                    cname = self.name(sub.func)
+                    if _NET.fullmatch(cname) or (isinstance(sub.func, ast.Attribute) and sub.func.attr in {"get", "post", "request"}
+                                                 and isinstance(sub.func.value, ast.Name)
+                                                 and any(s in sub.func.value.id.lower() for s in ("sess", "client", "http"))):
+                        has_net = True
+            if has_net and not has_bound:
+                self.emit("warning", "UNBOUNDED_POLL", self.location(node),
+                          "Add a wall-clock deadline or retry cap to avoid infinite network polling.")
+        self.generic_visit(node)
 
     def finish(self):
         todo = list(self.start)
@@ -105,7 +161,8 @@ class _Scan(ast.NodeVisitor):
                     self.start.add(target)
         for scope, finding, fallback in self.deferred:
             if scope in self.start:
-                self.emit(*finding)
+                if finding:
+                    self.emit(*finding)
             elif fallback:
                 self.emit(*fallback)
 
@@ -144,8 +201,18 @@ class _Scan(ast.NodeVisitor):
         self.owner, self.aliases = owner, aliases
 
     def visit_FunctionDef(self, node):
-        for expr in [node.args, *node.decorator_list]:
-            self.visit(expr)  # defaults and decorators run in the defining scope
+        for dec in node.decorator_list:
+            if not self.in_vendor and isinstance(dec, ast.Call):
+                dname = self.name(dec.func)
+                if dname.endswith((".routes.get", ".routes.post", ".routes.put", ".routes.delete", ".routes.patch")) or (
+                    isinstance(dec.func, ast.Attribute) and dec.func.attr in {"get", "post", "put", "delete", "patch"}
+                    and "routes" in dname
+                ):
+                    if dec.args and self._is_const_str(dec.args[0]) and _SENSITIVE_ROUTE.search(dec.args[0].value):
+                        self.emit("warning", "SENSITIVE_ROUTE", self.location(dec),
+                                  f"Review custom HTTP route {dec.args[0].value!r} for authentication, SSRF and path safety.")
+            self.visit(dec)
+        self.visit(node.args)  # defaults and decorators run in the defining scope
         saved = self.scope, self.owner, self.aliases, self.guarded, self.reported
         target = (self.owner or self.scope) + "." + node.name
         if not self.owner and self.scope != self.module:
@@ -205,6 +272,10 @@ class _Scan(ast.NodeVisitor):
         if isinstance(node.ctx, (ast.Store, ast.Del)) and self.name(node.value) in {"sys.path", "sys.modules"}:
             self.global_write(node, dynamic=self.name(node.value) == "sys.modules"
                               and not isinstance(node.slice, ast.Constant))
+        elif not self.in_vendor and isinstance(node.ctx, ast.Load) and self.name(node.value) == "os.environ":
+            if not self._is_const_str(node.slice):
+                self.emit("warning", "DYNAMIC_ENV_READ", self.location(node),
+                          "Dynamic os.environ lookup can leak host secrets if key name is workflow-controlled. Use a fixed allowlist.")
         self.generic_visit(node)
 
     def global_write(self, node, dynamic=False):
@@ -218,6 +289,7 @@ class _Scan(ast.NodeVisitor):
         local = any(k.arg == "local_files_only" and isinstance(k.value, ast.Constant)
                     and k.value.value is True for k in node.keywords)
         download = False
+        is_install = False
         if name in {"sys.path.append", "sys.path.extend", "sys.path.insert", "sys.path.remove",
                     "sys.path.pop", "sys.path.clear", "sys.modules.update", "sys.modules.setdefault"}:
             self.global_write(node)
@@ -225,9 +297,23 @@ class _Scan(ast.NodeVisitor):
             args = [*node.args, *(k.value for k in node.keywords if k.arg in {"args", "cmd", "command"})]
             command = " ".join(map(_command_text, args))
             if name.startswith("pip.") or _INSTALL.search(command):
+                is_install = True
                 self.emit("error", "INSTALL_CALL", self.location(node),
                           "Move pip/uv installation out of node code and into the image build.")
             download = bool(_DOWNLOAD.search(command))
+            if not self.in_vendor and not is_install:
+                shell_kw = self._kw(node, "shell")
+                if name in _SHELL_ONLY or (isinstance(shell_kw, ast.Constant) and shell_kw.value is True):
+                    self.emit("error", "SHELL_INJECTION", self.location(node),
+                              "Avoid shell command execution; pass an explicit argv list without shell=True.")
+                elif (_DL_SUBPROCESS_CMD.search(command) and name.startswith("subprocess.")
+                      and leaf in {"run", "call", "check_call", "check_output"} and self._kw(node, "timeout") is None):
+                    self.deferred.append((
+                        self.scope,
+                        None,
+                        ("warning", "MISSING_TIMEOUT", self.location(node),
+                         "Set timeout= on subprocess calls invoking external download tools."),
+                    ))
         elif name in _NATIVE:
             self.startup(node, "STARTUP_NATIVE", "Load native libraries lazily at execution time.")
         elif name in _LOAD or leaf == "from_pretrained":
@@ -237,6 +323,41 @@ class _Scan(ast.NodeVisitor):
                             "Check model paths and set local_files_only=True where supported.")
             self.startup(node, "STARTUP_MODEL", "Move model loading out of startup and schema generation.",
                          fallback=fallback)
+            if not self.in_vendor and name == "torch.load":
+                wo = self._kw(node, "weights_only")
+                if isinstance(wo, ast.Constant) and wo.value is False:
+                    self.emit("warning", "UNSAFE_DESERIALIZE", self.location(node),
+                              "Review torch.load(..., weights_only=False) on untrusted or remote checkpoints.")
+        if not self.in_vendor:
+            if name in _EXEC:
+                self.emit("error", "DYNAMIC_EXEC", self.location(node),
+                          "Do not execute dynamic Python code from node inputs; use a strict AST evaluator or fixed options.")
+            elif name == "importlib.util.spec_from_file_location" or (
+                name == "importlib.import_module" and node.args and not self._is_const_str(node.args[0])
+            ):
+                self.emit("warning", "DYNAMIC_IMPORT", self.location(node),
+                          "Restrict dynamic module imports to a fixed allowlist; never import workflow-supplied paths or names.")
+            elif name in _PICKLE_LOAD:
+                self.emit("error", "UNSAFE_DESERIALIZE", self.location(node),
+                          "Avoid unsafe pickle/marshal/dill deserialization on remote or workflow-controlled data.")
+            elif name == "yaml.load":
+                loader = self._kw(node, "Loader") or (node.args[1] if len(node.args) >= 2 else None)
+                loader_leaf = self.name(loader).split(".")[-1] if loader is not None else ""
+                if loader_leaf not in _SAFE_YAML_LOADERS:
+                    self.emit("error", "UNSAFE_DESERIALIZE", self.location(node),
+                              "Use yaml.safe_load or SafeLoader instead of unsafe yaml.load.")
+            elif name in {"os.getenv", "os.environ.get"} and node.args and not self._is_const_str(node.args[0]):
+                self.emit("warning", "DYNAMIC_ENV_READ", self.location(node),
+                          "Dynamic environment variable lookup can leak host secrets if key name is workflow-controlled. Use a fixed allowlist.")
+            elif name in _UNBOUNDED_DL:
+                self.emit("warning", "UNBOUNDED_DOWNLOAD", self.location(node),
+                          "Replace unbounded download helper with streaming download enforcing connect/read/wall-clock timeouts and a max byte limit.")
+            elif name == "yt_dlp.YoutubeDL" and node.args and isinstance(node.args[0], ast.Dict):
+                keys = {k.value for k in node.args[0].keys if self._is_const_str(k)}
+                has_spread = any(k is None for k in node.args[0].keys)
+                if not has_spread and not ({"max_filesize", "socket_timeout"} <= keys):
+                    self.emit("warning", "UNBOUNDED_DOWNLOAD", self.location(node),
+                              "Configure socket_timeout, max_filesize, noplaylist and a wall-clock progress deadline on yt_dlp.YoutubeDL.")
         if download or _NET.fullmatch(name) or (leaf in {"hf_hub_download", "snapshot_download"} and not local):
             self.startup(node, "STARTUP_NETWORK", "Remove network calls from registration and schema paths.",
                          fallback=("warning", "RUNTIME_NETWORK", self.location(node),
@@ -248,6 +369,19 @@ class _Scan(ast.NodeVisitor):
                 "No earlier recognized preflight in this scope. Check peak RAM/VRAM before allocation.")
             self.startup(node, "STARTUP_ALLOCATION", "Check allocation size and defer large buffers.",
                          level="warning", fallback=fallback)
+        if not self.in_vendor:
+            if _HTTP_TIMEOUT_CALLS.fullmatch(name) and not self._has_timeout(node, name):
+                self.deferred.append((
+                    self.scope,
+                    None,
+                    ("warning", "MISSING_TIMEOUT", self.location(node),
+                     "Set explicit connect/read and total wall-clock timeouts on outbound HTTP requests."),
+                ))
+            if _REDIRECT_CALLS.fullmatch(name):
+                redir = self._kw(node, "allow_redirects") or self._kw(node, "follow_redirects")
+                if isinstance(redir, ast.Constant) and redir.value is True:
+                    self.emit("warning", "UNVALIDATED_REDIRECT", self.location(node),
+                              "Review automatic redirects for SSRF and cross-origin credential forwarding; validate each hop.")
         self.generic_visit(node)
         if leaf in _GUARDS:
             self.guarded = True

@@ -141,7 +141,7 @@ def resolve_local_model(env_var: str, default_rel: str) -> Path:
    ```sh
    python3 -I "$S/pack.py" ./my-node-offline --out ./dist
    ```
-   `pack.py` 打包前会自动运行离线门禁检查（拦截缺 `comfy-nodes.json` / `LICENSE` / `__init__.py`、启动联网、`sys.modules` 污染、硬编码凭据与非 Linux `.so`），可加 `--strict` 同时阻断所有警告。
+   `pack.py` 打包前会自动运行离线与安全门禁检查（拦截缺 `comfy-nodes.json` / `LICENSE` / `__init__.py`、工作流 `eval`/`exec`/Shell/不安全反序列化、启动联网、`sys.modules` 污染、硬编码凭据与非 Linux `.so`），可加 `--strict` 同时阻断所有警告；涉及文件读写、外部 API、HTTP 路由或下载的节点请同时遵循 [安全与下载限流规范](security.md)。
 4. **对最终 ZIP 做静态 + 隔离安装 + 运行时复测**：
    - 用同一最终 ZIP 在干净断网环境安装并重启，**重新采集** `final-observed.json`（禁止直接拿包里的 `comfy-nodes.json` 冒充）。
    - 先调用 `POST /free` 清理 ComfyUI 执行缓存，再跑正常输入、边界输入、超预算输入与超预算后的小工作流恢复测试（可接入 [comfyui-workflow-checks](https://github.com/allenflux/comfyui-workflow-checks) 的 `--bust-cache` 与 `reliability.py --mode oom_guard`）。
